@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Ops — Post a work · Pinnacle</title>
+  <link rel="icon" href="/images/mark.svg">
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    body { background: var(--paper-2); }
+    .ops { max-width: 640px; margin: 0 auto; padding: 34px 20px 80px; }
+    .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 28px; }
+    .card { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 26px; margin-bottom: 22px; }
+    .card h2 { font-size: 26px; margin-bottom: 18px; }
+    label { display: block; font-weight: 600; font-size: 14px; margin: 18px 0 6px; }
+    label:first-of-type { margin-top: 0; }
+    input[type=text], input[type=password], textarea { width: 100%; padding: 13px 14px; border: 1px solid var(--line); border-radius: var(--radius); font: inherit; background: #fff; }
+    textarea { min-height: 110px; resize: vertical; }
+    input:focus, textarea:focus { outline: 2px solid var(--green-2); border-color: transparent; }
+    .drop { border: 2px dashed var(--line); border-radius: 10px; padding: 28px; text-align: center; cursor: pointer; background: #fff; color: var(--ink-2); }
+    .drop:hover, .drop.over { border-color: var(--green-2); color: var(--green); }
+    .drop input { display: none; }
+    .previews { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+    .previews div { position: relative; aspect-ratio: 1; border-radius: 6px; overflow: hidden; background: var(--paper-2); }
+    .previews img { width: 100%; height: 100%; object-fit: cover; }
+    .previews button { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: rgba(0,0,0,.65); color: #fff; cursor: pointer; line-height: 1; }
+    .row { display: flex; gap: 12px; align-items: center; margin-top: 22px; flex-wrap: wrap; }
+    .msg { font-size: 14px; }
+    .msg.err { color: #a3261b; }
+    .msg.ok { color: var(--green-2); }
+    .bar { height: 6px; background: var(--paper-2); border-radius: 3px; overflow: hidden; margin-top: 16px; display: none; }
+    .bar i { display: block; height: 100%; width: 0; background: var(--ochre); transition: width .2s; }
+    .item { display: grid; grid-template-columns: 72px 1fr auto; gap: 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+    .item img { width: 72px; height: 56px; object-fit: cover; border-radius: 5px; }
+    .item b { display: block; font-size: 15px; }
+    .item small { color: var(--ink-2); }
+    .del { background: none; border: 1px solid var(--line); border-radius: 5px; padding: 7px 11px; cursor: pointer; color: #a3261b; font: inherit; font-size: 13px; }
+    .hidden { display: none; }
+    @media (max-width: 500px) { .previews { grid-template-columns: repeat(3, 1fr); } }
+  </style>
+</head>
+<body>
+<div class="ops">
+  <div class="top">
+    <a class="brand" href="/" style="color:var(--green)">
+      <img class="brand-mark" src="/images/mark-dark.svg" alt="">
+      <span><b>Pinnacle</b><small>Ops · Recent works</small></span>
+    </a>
+    <button id="logout" class="del hidden" style="color:var(--ink)">Sign out</button>
+  </div>
+
+  <!-- sign in -->
+  <form id="login" class="card hidden">
+    <h2>Sign in</h2>
+    <label for="pw">Password</label>
+    <input id="pw" type="password" autocomplete="current-password" required>
+    <div class="row"><button class="btn btn-dark">Sign in</button><span class="msg" id="loginMsg"></span></div>
+  </form>
+
+  <!-- new post -->
+  <form id="newPost" class="card hidden">
+    <h2>Post a new work</h2>
+    <label>Pictures <small style="font-weight:400;color:var(--ink-2)">(up to 10)</small></label>
+    <div class="drop" id="drop">
+      <input type="file" id="files" accept="image/jpeg,image/png,image/webp,image/gif" multiple>
+      <b>Tap to choose pictures</b><br><small>or drag them here</small>
+    </div>
+    <div class="previews" id="previews"></div>
+
+    <label for="title">Title</label>
+    <input id="title" type="text" maxlength="140" placeholder="e.g. Topographic survey, Akobo estate" required>
+
+    <label for="caption">Caption</label>
+    <textarea id="caption" maxlength="2000" placeholder="A short note about the job: location, client type, what was done."></textarea>
+
+    <div class="bar" id="bar"><i></i></div>
+    <div class="row"><button class="btn btn-primary" id="publish">Publish</button><span class="msg" id="postMsg"></span></div>
+  </form>
+
+  <!-- existing posts -->
+  <div id="manage" class="card hidden">
+    <h2>Published works</h2>
+    <div id="list"></div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const show = (el, on) => el.classList.toggle('hidden', !on);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let picked = [];
+
+async function init() {
+  const me = await fetch('/api/me').then((r) => r.json());
+  show($('login'), !me.signedIn); show($('newPost'), me.signedIn); show($('manage'), me.signedIn); show($('logout'), me.signedIn);
+  if (!me.configured) { $('loginMsg').textContent = 'The OPS_PASSWORD setting is missing on the server.'; $('loginMsg').className = 'msg err'; }
+  if (me.signedIn) loadList();
+}
+
+$('login').onsubmit = async (e) => {
+  e.preventDefault();
+  const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('pw').value }) });
+  const d = await r.json();
+  if (r.ok) { $('pw').value = ''; init(); } else { $('loginMsg').textContent = d.error; $('loginMsg').className = 'msg err'; }
+};
+$('logout').onclick = async () => { await fetch('/api/logout', { method: 'POST' }); init(); };
+
+// shrink big phone photos before upload (saves data, faster on slow networks)
+function shrink(file, max = 2000) {
+  if (file.type === 'image/gif') return Promise.resolve(file);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      if (scale === 1 && file.size < 1.5e6) return resolve(file);
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob((b) => resolve(b ? new File([b], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : file), 'image/jpeg', 0.85);
+      URL.revokeObjectURL(img.src);
+    };
+    img.onerror = () => resolve(file);
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+function addFiles(list) {
+  for (const f of list) {
+    if (!/^image\/(jpeg|png|webp|gif)$/.test(f.type)) { $('postMsg').textContent = `"${f.name}" isn't a JPG/PNG/WEBP picture.`; $('postMsg').className = 'msg err'; continue; }
+    if (picked.length < 10) picked.push(f);
+  }
+  renderPreviews();
+}
+function renderPreviews() {
+  $('previews').innerHTML = '';
+  picked.forEach((f, i) => {
+    const d = document.createElement('div');
+    d.innerHTML = `<img src="${URL.createObjectURL(f)}" alt=""><button type="button" aria-label="Remove">×</button>`;
+    d.querySelector('button').onclick = () => { picked.splice(i, 1); renderPreviews(); };
+    $('previews').appendChild(d);
+  });
+}
+$('drop').onclick = () => $('files').click();
+$('files').onchange = (e) => { addFiles(e.target.files); e.target.value = ''; };
+['dragover', 'dragenter'].forEach((ev) => $('drop').addEventListener(ev, (e) => { e.preventDefault(); $('drop').classList.add('over'); }));
+['dragleave', 'drop'].forEach((ev) => $('drop').addEventListener(ev, (e) => { e.preventDefault(); $('drop').classList.remove('over'); }));
+$('drop').addEventListener('drop', (e) => addFiles(e.dataTransfer.files));
+
+$('newPost').onsubmit = async (e) => {
+  e.preventDefault();
+  const msg = $('postMsg');
+  if (!picked.length) { msg.textContent = 'Add at least one picture.'; msg.className = 'msg err'; return; }
+  $('publish').disabled = true; msg.className = 'msg'; msg.textContent = 'Preparing pictures…';
+  const fd = new FormData();
+  fd.append('title', $('title').value);
+  fd.append('caption', $('caption').value);
+  for (const f of picked) fd.append('images', await shrink(f));
+
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/posts');
+  $('bar').style.display = 'block';
+  xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) { $('bar').firstElementChild.style.width = (ev.loaded / ev.total * 100) + '%'; msg.textContent = 'Uploading… ' + Math.round(ev.loaded / ev.total * 100) + '%'; } };
+  xhr.onload = () => {
+    $('publish').disabled = false; $('bar').style.display = 'none'; $('bar').firstElementChild.style.width = 0;
+    let d = {}; try { d = JSON.parse(xhr.responseText); } catch {}
+    if (xhr.status === 200) {
+      msg.textContent = 'Published ✓ It is now live on the website.'; msg.className = 'msg ok';
+      picked = []; renderPreviews(); $('title').value = ''; $('caption').value = ''; loadList();
+    } else {
+      msg.textContent = d.error || 'Upload failed. Try again.'; msg.className = 'msg err';
+      if (xhr.status === 401) init();
+    }
+  };
+  xhr.onerror = () => { $('publish').disabled = false; msg.textContent = 'Network error. Check your connection and try again.'; msg.className = 'msg err'; };
+  xhr.send(fd);
+};
+
+async function loadList() {
+  const posts = await fetch('/api/posts').then((r) => r.json());
+  $('list').innerHTML = posts.length ? posts.map((p) => `
+    <div class="item">
+      <img src="/uploads/${esc(p.images[0])}" alt="">
+      <div><b>${esc(p.title)}</b><small>${new Date(p.createdAt).toLocaleDateString('en-GB')} · ${p.images.length} picture${p.images.length > 1 ? 's' : ''}</small></div>
+      <button class="del" data-id="${p.id}">Delete</button>
+    </div>`).join('') : '<p style="color:var(--ink-2)">Nothing posted yet.</p>';
+  $('list').querySelectorAll('.del').forEach((b) => b.onclick = async () => {
+    if (!confirm('Delete this post and its pictures? This cannot be undone.')) return;
+    const r = await fetch('/api/posts/' + b.dataset.id, { method: 'DELETE' });
+    if (r.ok) loadList(); else if (r.status === 401) init();
+  });
+}
+init();
+</script>
+</body>
+</html>
